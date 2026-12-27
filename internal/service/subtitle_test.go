@@ -352,3 +352,10 @@ func TestTranslateAsksAgainForRepeatedLines(t *testing.T) {
 		t.Errorf("%v %+v", err, cues)
 	}
 }
+
+func TestPhantomYouIsDropped(t *testing.T) {
+	cues := buildCues(&Transcript{Words: append(words(0, 0.5, " you", " you"), words(5, 0.7, " You.", " Me", " too.")...)})
+	if got := cueTexts(cues); !reflect.DeepEqual(got, []string{"You.", "Me too."}) && !reflect.DeepEqual(got, []string{"You. Me too."}) {
+		t.Errorf("got %q", got)
+	}
+}

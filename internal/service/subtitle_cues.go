@@ -2,6 +2,7 @@ package service
 
 import (
 	"math"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -150,11 +151,17 @@ func splitSentence(words []TranscriptWord, limit int) [][]TranscriptWord {
 	return append(splitSentence(words[:best:best], limit), splitSentence(words[best:], limit)...)
 }
 
+// Whisper typically hears a bare lowercase "you" in noise without speech.
+var phantomYou = regexp.MustCompile(`^you( you)*$`)
+
 // smoothCues joins cues that would only flash by with the next one, and keeps
 // the remaining short ones on screen while there is room.
 func smoothCues(cues []Cue, limit int) []Cue {
 	var out []Cue
 	for _, cue := range cues {
+		if phantomYou.MatchString(cue.Text) {
+			continue
+		}
 		if n := len(out); n > 0 {
 			prev := &out[n-1]
 			short := prev.End-prev.Start < cueMinSeconds || cue.End-cue.Start < cueMinSeconds
