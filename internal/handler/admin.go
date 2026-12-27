@@ -148,13 +148,12 @@ func (h *AdminHandler) DeleteVideo(c *gin.Context) {
 
 // ImportVideos triggers video import from server directory
 func (h *AdminHandler) ImportVideos(c *gin.Context) {
-	result, err := h.importService.ScanAndImport()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	if err := h.importService.StartScan(); err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}
 
-	c.JSON(http.StatusOK, result)
+	c.JSON(http.StatusOK, gin.H{"message": "Import started"})
 }
 
 // GetSettings returns system settings

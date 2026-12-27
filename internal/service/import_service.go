@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,7 +35,8 @@ type ImportProgress struct {
 	Imported  int    `json:"imported"`
 	Skipped   int    `json:"skipped"`
 	Failed    int    `json:"failed"`
-	Status    string `json:"status"` // idle/scanning/completed
+	Status    string `json:"status"`  // idle/scanning/completed
+	Current   string `json:"current"` // file being imported and what is done to it
 }
 
 func NewImportService(cfg *config.Config, videoService *VideoService) *ImportService {
@@ -52,21 +54,46 @@ func NewImportService(cfg *config.Config, videoService *VideoService) *ImportSer
 	}
 }
 
-// ScanAndImport scans import directory and imports new videos
-func (s *ImportService) ScanAndImport() (*ImportResult, error) {
+// StartScan runs scanAndImport in the background: compressing takes hours, far
+// longer than a request may last. Progress is reported by GetProgress.
+func (s *ImportService) StartScan() error {
+	if err := s.beginScan(); err != nil {
+		return err
+	}
+	go func() {
+		result, err := s.scanAndImport()
+		if err != nil {
+			log.Printf("import: %v", err)
+			return
+		}
+		for _, message := range result.Messages {
+			log.Printf("import: %s", message)
+		}
+	}()
+	return nil
+}
+
+func (s *ImportService) beginScan() error {
 	// Check if already scanning
 	s.scanMutex.Lock()
 	if s.scanning {
 		s.scanMutex.Unlock()
-		return nil, fmt.Errorf("扫描已在进行中，请等待当前扫描完成")
+		return fmt.Errorf("扫描已在进行中，请等待当前扫描完成")
 	}
 	s.scanning = true
+	s.progress = &ImportProgress{Status: "scanning"}
 	s.scanMutex.Unlock()
+	return nil
+}
 
+// scanAndImport imports the new videos in the import directory; beginScan must
+// have succeeded.
+func (s *ImportService) scanAndImport() (*ImportResult, error) {
 	defer func() {
 		s.scanMutex.Lock()
 		s.scanning = false
 		s.progress.Status = "completed"
+		s.progress.Current = ""
 		s.scanMutex.Unlock()
 	}()
 
@@ -157,6 +184,7 @@ func (s *ImportService) GetProgress() *ImportProgress {
 		Skipped:   s.progress.Skipped,
 		Failed:    s.progress.Failed,
 		Status:    s.progress.Status,
+		Current:   s.progress.Current,
 	}
 }
 
@@ -182,9 +210,17 @@ func (s *ImportService) recoverInterruptedImports() {
 		} else {
 			// File doesn't exist, might have been partially processed
 			// Check if video record exists
-			if log.VideoID != nil {
+			originalPath := filepath.Join(s.config.Storage.OriginalsDir, log.Filename)
+			var videos int64
+			database.DB.Model(&models.Video{}).Where("original_path = ?", originalPath).Count(&videos)
+			if log.VideoID != nil || videos > 0 {
 				log.Status = "success"
 				log.Message = "Recovered: video was successfully imported"
+			} else if err := os.Rename(originalPath, importPath); err == nil {
+				// Interrupted while converting: this scan starts it over
+				log.Status = "failed"
+				log.ErrorMessage = "Import was interrupted"
+				log.Message = "Recovered: file is imported again"
 			} else {
 				log.Status = "failed"
 				log.ErrorMessage = "File disappeared during import"
@@ -237,6 +273,11 @@ func (s *ImportService) importVideo(importPath, filename string, result *ImportR
 		"import",
 		false, // not password protected
 		"",
+		func(stage string) {
+			s.scanMutex.Lock()
+			s.progress.Current = stage + "：" + filename
+			s.scanMutex.Unlock()
+		},
 	)
 
 	if err != nil {

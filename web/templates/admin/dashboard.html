@@ -575,7 +575,7 @@
         let importPollingInterval = null;
 
         async function importVideos() {
-            if (!confirm('确定要扫描并导入服务器上的视频吗？这可能需要一些时间。')) return;
+            if (!confirm('确定要扫描并导入服务器上的视频吗？能压小一半以上的视频会重新压缩，每部可能要几小时；可以关闭页面，任务在后台继续。')) return;
 
             // Disable button and show progress
             const importBtn = document.getElementById('importBtn');
@@ -621,7 +621,8 @@
                         progress.imported,
                         progress.skipped,
                         progress.failed,
-                        progress.status
+                        progress.status,
+                        progress.current
                     );
 
                     // Stop polling when completed
@@ -646,7 +647,7 @@
             }, 1000);
         }
 
-        function updateProgressUI(total, processed, imported, skipped, failed, status) {
+        function updateProgressUI(total, processed, imported, skipped, failed, status, current) {
             const progressBar = document.getElementById('progressBar');
             const progressText = document.getElementById('progressText');
             const progressDetails = document.getElementById('progressDetails');
@@ -669,7 +670,7 @@
 
             // Update details
             if (total > 0) {
-                progressDetails.textContent = `已处理 ${processed}/${total} 个文件 (成功: ${imported}, 跳过: ${skipped}, 失败: ${failed})`;
+                progressDetails.textContent = `已处理 ${processed}/${total} 个文件 (成功: ${imported}, 跳过: ${skipped}, 失败: ${failed})` + (current ? ` · ${current}` : '');
             } else {
                 progressDetails.textContent = '准备中...';
             }
@@ -847,7 +848,8 @@
                         progress.imported,
                         progress.skipped,
                         progress.failed,
-                        progress.status
+                        progress.status,
+                        progress.current
                     );
 
                     startProgressPolling();

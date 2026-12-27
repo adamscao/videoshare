@@ -26,8 +26,9 @@ func NewVideoService(cfg *config.Config, hlsService *HLSService) *VideoService {
 }
 
 // CreateVideo creates a video record and converts to HLS synchronously.
-// Used by the import service where blocking is acceptable.
-func (s *VideoService) CreateVideo(originalPath, filename, title, description, uploadType string, setPassword bool, password string) (*models.Video, error) {
+// Used by the import service where blocking is acceptable, so unlike an upload
+// the video is also compressed if that saves enough. onStage gets the progress.
+func (s *VideoService) CreateVideo(originalPath, filename, title, description, uploadType string, setPassword bool, password string, onStage func(string)) (*models.Video, error) {
 	slug, err := s.generateUniqueSlug()
 	if err != nil {
 		return nil, err
@@ -39,10 +40,27 @@ func (s *VideoService) CreateVideo(originalPath, filename, title, description, u
 	}
 
 	hlsDir := filepath.Join(s.config.Storage.HLSDir, slug)
-	hlsPlaylist, err := s.hlsService.ConvertToHLS(originalPath, hlsDir)
+	// Imports run one at a time in a fixed directory, so that the next one
+	// clears what a restart left behind.
+	workDir := filepath.Join(s.config.Storage.HLSDir, ".importing")
+	if err := os.RemoveAll(workDir); err != nil {
+		return nil, fmt.Errorf("failed to clear work dir: %w", err)
+	}
+	defer os.RemoveAll(workDir)
+	workPlaylist, compressed, err := s.hlsService.ConvertToHLSCompressed(originalPath, workDir, info, onStage)
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert to HLS: %w", err)
 	}
+	fileSize := info.Size
+	if compressed {
+		if fileSize, err = dirSize(workDir); err != nil {
+			return nil, fmt.Errorf("failed to measure HLS files: %w", err)
+		}
+	}
+	if err := os.Rename(workDir, hlsDir); err != nil {
+		return nil, fmt.Errorf("failed to move HLS files: %w", err)
+	}
+	hlsPlaylist := filepath.Join(hlsDir, filepath.Base(workPlaylist))
 
 	s.createPoster(slug, info.Duration)
 
@@ -54,7 +72,7 @@ func (s *VideoService) CreateVideo(originalPath, filename, title, description, u
 		OriginalPath:        originalPath,
 		HLSPath:             hlsPlaylist,
 		Duration:            int(info.Duration),
-		FileSize:            info.Size,
+		FileSize:            fileSize,
 		IsPasswordProtected: setPassword,
 		UploadType:          uploadType,
 		Status:              "ready",
