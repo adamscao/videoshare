@@ -12,6 +12,8 @@
 }
 button.tag { cursor: pointer; }
 button.tag:hover { background: #d2e3fc; }
+button.tag-none { background: #f0f0f0; color: #555; }
+.tag[hidden] { display: none; }
 button.tag.active { background: #3498db; color: #fff; }
 
 .tag-box {

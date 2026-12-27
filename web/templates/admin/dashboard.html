@@ -344,6 +344,7 @@
                 <button type="button" class="btn btn-secondary btn-small" id="cancelQueue">停止排队</button>
             </div>
             <div class="tag-list" id="tagFilter" style="margin-bottom: 15px;">
+                <button type="button" class="tag tag-none" id="untagged" hidden></button>
                 {{ range .tags }}<button type="button" class="tag" data-tag="{{ .Name }}">{{ .Name }} ({{ .Count }})</button>{{ end }}
             </div>
 
@@ -496,34 +497,43 @@
             [...document.querySelectorAll('#tagFilter [data-tag]')].map(el => el.dataset.tag));
         tagInput.setPlaceholder('输入后按回车或逗号');
 
-        // The chosen tag lives in the URL hash, so it survives the reload after saving
+        // The filter lives in the URL hash (#tag=name or #untagged), so it survives the reload after saving
+        const UNTAGGED = '#untagged';
+
         function activeTag() {
+            if (!location.hash.startsWith('#tag=')) return '';
             try {
-                return decodeURIComponent(location.hash.replace(/^#tag=/, ''));
+                return decodeURIComponent(location.hash.slice(5));
             } catch (e) {
                 return '';
             }
         }
 
-        function toggleTag(tag) {
-            const next = tag === activeTag() ? '' : tag;
-            history.replaceState(null, '', next ? '#tag=' + encodeURIComponent(next) : location.pathname);
+        function toggleFilter(hash) {
+            history.replaceState(null, '', location.hash === hash ? location.pathname : hash);
             applyFilter();
         }
 
         function applyFilter() {
             const term = searchInput.value.toLowerCase().trim();
             const tag = activeTag();
+            const untaggedOnly = location.hash === UNTAGGED;
             let visibleCount = 0;
+            let untaggedCount = 0;
 
             document.querySelectorAll('#videosTable tr').forEach(row => {
                 const tags = [...row.querySelectorAll('[data-tag]')].map(el => el.dataset.tag);
                 const text = [row.dataset.title, row.dataset.size, row.dataset.date, ...tags].join(' ').toLowerCase();
-                const visible = text.includes(term) && (!tag || tags.includes(tag));
+                const visible = text.includes(term) && (!tag || tags.includes(tag)) && (!untaggedOnly || !tags.length);
+                if (!tags.length) untaggedCount++;
                 row.style.display = visible ? '' : 'none';
                 if (visible) visibleCount++;
             });
             document.querySelectorAll('[data-tag]').forEach(el => el.classList.toggle('active', el.dataset.tag === tag));
+            const untagged = document.getElementById('untagged');
+            untagged.textContent = `无标签 (${untaggedCount})`;
+            untagged.classList.toggle('active', untaggedOnly);
+            untagged.hidden = !untaggedCount && !untaggedOnly;
             document.getElementById('videoCount').textContent = visibleCount;
             document.dispatchEvent(new Event('rowsfiltered'));
         }
@@ -537,8 +547,9 @@
         searchInput.addEventListener('input', applyFilter);
         document.addEventListener('click', e => {
             const button = e.target.closest('[data-tag]');
-            if (button) toggleTag(button.dataset.tag);
+            if (button) toggleFilter('#tag=' + encodeURIComponent(button.dataset.tag));
         });
+        document.getElementById('untagged').addEventListener('click', () => toggleFilter(UNTAGGED));
         applyFilter();
 
         // Upload permission toggle
