@@ -254,6 +254,7 @@ def main():
         WORK.mkdir(parents=True, exist_ok=True)
         subprocess.run(["systemctl", "--user", "reset-failed", UNIT], capture_output=True)
         subprocess.run(["systemd-run", "--user", f"--unit={UNIT}", "--collect", "-p", "Nice=19", "-p", "CPUWeight=idle", "-p", "TimeoutStopSec=5",
+                        "-p", "LimitNOFILE=65536",   # 拼接时会同时打开全部切片
                         "-p", f"StandardOutput=append:{WORK}/log.txt", "-p", f"StandardError=append:{WORK}/log.txt",
                         f"--setenv=PATH={os.environ['PATH']}", f"--setenv=SSH_AUTH_SOCK={os.environ.get('SSH_AUTH_SOCK', '')}",
                         sys.executable, os.path.abspath(__file__), "worker"], check=True)
