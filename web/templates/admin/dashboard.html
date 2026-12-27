@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>管理后台 - VideoShare</title>
+    <link rel="stylesheet" href="{{ asset "/static/css/tags.css" }}">
     <style>
         * {
             margin: 0;
@@ -331,10 +332,14 @@
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                 <h2>视频列表 (<span id="videoCount">{{ len .videos }}</span> 个视频)</h2>
                 <div style="display: flex; gap: 10px;">
-                    <input type="text" id="searchInput" placeholder="🔍 搜索视频标题、大小..."
+                    <input type="text" id="searchInput" placeholder="🔍 搜索标题、标签、大小..."
                            style="padding: 8px 12px; border: 2px solid #e0e0e0; border-radius: 6px; width: 300px;">
                     <button class="btn btn-secondary" onclick="clearSearch()" style="padding: 8px 16px;">清空</button>
                 </div>
+            </div>
+
+            <div class="tag-list" id="tagFilter" style="margin-bottom: 15px;">
+                {{ range .tags }}<button type="button" class="tag" data-tag="{{ .Name }}">{{ .Name }} ({{ .Count }})</button>{{ end }}
             </div>
 
             {{ if .videos }}
@@ -357,6 +362,11 @@
                         <td>
                             <div class="video-title">{{ .Title }}</div>
                             <div class="video-slug"><a href="/v/{{ .Slug }}" target="_blank" style="color: #3498db; text-decoration: none;">/v/{{ .Slug }}</a></div>
+                            {{ if .Tags }}
+                            <div class="tag-list" style="margin-top: 6px;">
+                                {{ range .Tags }}<button type="button" class="tag" data-tag="{{ . }}">{{ . }}</button>{{ end }}
+                            </div>
+                            {{ end }}
                         </td>
                         <td>
                             {{ if .IsPasswordProtected }}
@@ -417,6 +427,10 @@
                     <textarea id="editDescription"></textarea>
                 </div>
                 <div class="form-group">
+                    <label>标签（最多 5 个）</label>
+                    <div id="editTags"></div>
+                </div>
+                <div class="form-group">
                     <div class="checkbox-group">
                         <input type="checkbox" id="editPasswordProtected">
                         <label>需要密码保护</label>
@@ -438,46 +452,57 @@
 
     <div id="notification" class="notification"></div>
 
+    <script src="{{ asset "/static/js/tags.js" }}"></script>
     <script>
-        // Search functionality
+        // Search and tag filter
         const searchInput = document.getElementById('searchInput');
-        if (searchInput) {
-            searchInput.addEventListener('input', function(e) {
-                const searchTerm = e.target.value.toLowerCase().trim();
-                const rows = document.querySelectorAll('#videosTable tr');
-                let visibleCount = 0;
+        const tagInput = createTagInput(document.getElementById('editTags'), 
+            [...document.querySelectorAll('#tagFilter [data-tag]')].map(el => el.dataset.tag));
+        tagInput.setPlaceholder('输入后按回车或逗号');
 
-                rows.forEach(row => {
-                    const title = row.getAttribute('data-title') || '';
-                    const size = row.getAttribute('data-size') || '';
-                    const date = row.getAttribute('data-date') || '';
+        // The chosen tag lives in the URL hash, so it survives the reload after saving
+        function activeTag() {
+            try {
+                return decodeURIComponent(location.hash.replace(/^#tag=/, ''));
+            } catch (e) {
+                return '';
+            }
+        }
 
-                    const searchText = `${title} ${size} ${date}`.toLowerCase();
+        function toggleTag(tag) {
+            const next = tag === activeTag() ? '' : tag;
+            history.replaceState(null, '', next ? '#tag=' + encodeURIComponent(next) : location.pathname);
+            applyFilter();
+        }
 
-                    if (searchText.includes(searchTerm)) {
-                        row.style.display = '';
-                        visibleCount++;
-                    } else {
-                        row.style.display = 'none';
-                    }
-                });
+        function applyFilter() {
+            const term = searchInput.value.toLowerCase().trim();
+            const tag = activeTag();
+            let visibleCount = 0;
 
-                // Update count
-                document.getElementById('videoCount').textContent = visibleCount;
+            document.querySelectorAll('#videosTable tr').forEach(row => {
+                const tags = [...row.querySelectorAll('[data-tag]')].map(el => el.dataset.tag);
+                const text = [row.dataset.title, row.dataset.size, row.dataset.date, ...tags].join(' ').toLowerCase();
+                const visible = text.includes(term) && (!tag || tags.includes(tag));
+                row.style.display = visible ? '' : 'none';
+                if (visible) visibleCount++;
             });
+            document.querySelectorAll('[data-tag]').forEach(el => el.classList.toggle('active', el.dataset.tag === tag));
+            document.getElementById('videoCount').textContent = visibleCount;
         }
 
         function clearSearch() {
-            const searchInput = document.getElementById('searchInput');
-            if (searchInput) {
-                searchInput.value = '';
-                const rows = document.querySelectorAll('#videosTable tr');
-                rows.forEach(row => {
-                    row.style.display = '';
-                });
-                document.getElementById('videoCount').textContent = rows.length;
-            }
+            searchInput.value = '';
+            history.replaceState(null, '', location.pathname);
+            applyFilter();
         }
+
+        searchInput.addEventListener('input', applyFilter);
+        document.addEventListener('click', e => {
+            const button = e.target.closest('[data-tag]');
+            if (button) toggleTag(button.dataset.tag);
+        });
+        applyFilter();
 
         // Upload permission toggle
         document.getElementById('uploadPermission').addEventListener('change', async (e) => {
@@ -611,6 +636,7 @@
                 document.getElementById('editVideoId').value = video.id;
                 document.getElementById('editTitle').value = video.title;
                 document.getElementById('editDescription').value = video.description || '';
+                tagInput.set(video.tags);
                 document.getElementById('editPasswordProtected').checked = video.is_password_protected;
                 togglePasswordField();
 
@@ -635,6 +661,7 @@
             const data = {
                 title: document.getElementById('editTitle').value,
                 description: document.getElementById('editDescription').value,
+                tags: tagInput.get(),
                 is_password_protected: document.getElementById('editPasswordProtected').checked,
                 password: document.getElementById('editPassword').value
             };

@@ -53,6 +53,10 @@
                 {{ if .video.FileSize }}<span>{{ printf "%.0f" (divf .video.FileSize 1048576) }} MB</span>{{ end }}
             </p>
 
+            {{ if .video.Tags }}
+            <ul class="tags" aria-label="标签">{{ range .video.Tags }}<li>{{ . }}</li>{{ end }}</ul>
+            {{ end }}
+
             {{ if .videoReady }}
             <div class="actions">
                 <label class="action">

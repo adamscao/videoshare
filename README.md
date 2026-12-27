@@ -11,6 +11,7 @@
 - ✅ **HLS 播放** - 转换为 HLS 格式，确保主流手机和浏览器兼容
 - ✅ **AI 字幕** - Whisper 自动生成字幕，支持中英双语 / 仅中文显示
 - ✅ **手机播放页** - 续播、倍速、字幕切换、封面、系统分享、原文件下载
+- ✅ **标签** - 每个视频最多 5 个标签，后台按标签筛选，播放页展示（不提供公开的标签列表页）
 - ✅ **访问控制** - 支持公开视频和密码保护视频
 - ✅ **后台管理** - 完整的视频管理、编辑、删除、导入进度显示
 - ✅ **权限管理** - 可设置上传权限（公开/仅管理员）
@@ -317,7 +318,7 @@ subtitle:
         https://vshare.smartcubes.uk/api/upload
    # → {"slug":"Ab3dEfGh","url":"https://vshare.smartcubes.uk/v/Ab3dEfGh"}
    ```
-   - 可选字段：`password_protected=true` + `password=xxx`（密码保护）、`subtitle=@sub.vtt`（字幕）
+   - 可选字段：`password_protected=true` + `password=xxx`（密码保护）、`subtitle=@sub.vtt`（字幕）、`tags=家庭,旅行`（标签）
    - 返回后后台异步转码，可用 `GET /api/video/<slug>/status` 查询进度
 
 3. **观看视频**
@@ -422,7 +423,6 @@ videoshare/
 ## 🔮 后续扩展
 
 - [ ] 播放统计分析
-- [ ] 视频分类和标签
 - [ ] 全文搜索功能
 - [ ] Docker 容器化部署
 - [ ] 多管理员支持

@@ -3,6 +3,7 @@ package service
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/adamscao/videoshare/internal/config"
@@ -62,5 +63,45 @@ func TestDeleteVideo(t *testing.T) {
 
 	if gone(other) {
 		t.Error("another video's files were deleted")
+	}
+}
+
+func TestTags(t *testing.T) {
+	if err := database.InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
+		t.Fatal(err)
+	}
+	s := NewVideoService(&config.Config{}, nil)
+	tagsOf := func(slug string) string {
+		v, err := s.GetVideoBySlug(slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(v.Tags, ",")
+	}
+
+	database.DB.Create(&models.Video{Slug: "a", Tags: models.Tags{"旅行", "家庭"}})
+	b := models.Video{Slug: "b"}
+	database.DB.Create(&b)
+	database.DB.Exec("UPDATE videos SET tags = NULL WHERE slug = 'b'") // a video from before tags existed
+
+	if got := tagsOf("a"); got != "旅行,家庭" {
+		t.Errorf("a: %q", got)
+	}
+	if got := tagsOf("b"); got != "" {
+		t.Errorf("b: %q", got)
+	}
+	for _, c := range []struct {
+		tags models.Tags
+		want string
+	}{{models.Tags{"家庭"}, "家庭"}, {nil, "家庭"}, {models.Tags{}, ""}, {models.Tags{"家庭"}, "家庭"}} {
+		if err := s.UpdateVideo(b.ID, "t", "", c.tags, false, ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := tagsOf("b"); got != c.want {
+			t.Errorf("after update with %v: %q, want %q", c.tags, got, c.want)
+		}
+	}
+	if got := strings.Join(s.AllTags(), ","); got != "家庭,旅行" {
+		t.Errorf("AllTags: %q", got)
 	}
 }

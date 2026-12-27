@@ -41,7 +41,12 @@ func (h *UploadHandler) ShowUploadPage(c *gin.Context) {
 		return
 	}
 
-	c.HTML(http.StatusOK, "upload.html", nil)
+	// Tags in use are only suggested to the admin; visitors can still type their own
+	tags := []string{}
+	if isAdmin(c) {
+		tags = h.videoService.AllTags()
+	}
+	c.HTML(http.StatusOK, "upload.html", gin.H{"tags": tags})
 }
 
 // UploadVideo handles video upload
@@ -70,6 +75,8 @@ func (h *UploadHandler) UploadVideo(c *gin.Context) {
 		title = file.Filename
 	}
 	description := c.PostForm("description")
+	// Tags over the limits are dropped: not worth failing a finished upload for
+	tags, _ := models.ParseTags(c.PostFormArray("tags")...)
 
 	// Get password protection settings
 	passwordProtected := c.PostForm("password_protected") == "true"
@@ -77,8 +84,7 @@ func (h *UploadHandler) UploadVideo(c *gin.Context) {
 
 	// Determine upload type
 	uploadType := "web"
-	session, _ := middleware.AdminSessionStore.Get(c.Request, middleware.AdminSessionName)
-	if adminID, ok := session.Values["admin_id"]; ok && adminID != nil {
+	if isAdmin(c) {
 		uploadType = "admin"
 	}
 
@@ -98,6 +104,7 @@ func (h *UploadHandler) UploadVideo(c *gin.Context) {
 		file.Filename,
 		title,
 		description,
+		tags,
 		uploadType,
 		passwordProtected,
 		password,
@@ -147,13 +154,15 @@ func baseURL(c *gin.Context) string {
 	return scheme + "://" + c.Request.Host
 }
 
+func isAdmin(c *gin.Context) bool {
+	session, err := middleware.AdminSessionStore.Get(c.Request, middleware.AdminSessionName)
+	return err == nil && session.Values["admin_id"] != nil
+}
+
 func (h *UploadHandler) checkUploadPermission(c *gin.Context) bool {
 	// Check if admin is logged in
-	session, err := middleware.AdminSessionStore.Get(c.Request, middleware.AdminSessionName)
-	if err == nil {
-		if adminID, ok := session.Values["admin_id"]; ok && adminID != nil {
-			return true
-		}
+	if isAdmin(c) {
+		return true
 	}
 
 	// Check system setting

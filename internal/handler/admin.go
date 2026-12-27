@@ -44,6 +44,7 @@ func (h *AdminHandler) ShowDashboard(c *gin.Context) {
 
 	c.HTML(http.StatusOK, "dashboard.html", gin.H{
 		"videos":           videos,
+		"tags":             service.CountTags(videos),
 		"uploadPermission": uploadPermission,
 	})
 }
@@ -87,10 +88,11 @@ func (h *AdminHandler) UpdateVideo(c *gin.Context) {
 	}
 
 	var req struct {
-		Title               string `json:"title"`
-		Description         string `json:"description"`
-		IsPasswordProtected bool   `json:"is_password_protected"`
-		Password            string `json:"password"`
+		Title               string    `json:"title"`
+		Description         string    `json:"description"`
+		Tags                *[]string `json:"tags"` // left unchanged when missing
+		IsPasswordProtected bool      `json:"is_password_protected"`
+		Password            string    `json:"password"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -98,10 +100,19 @@ func (h *AdminHandler) UpdateVideo(c *gin.Context) {
 		return
 	}
 
+	var tags models.Tags
+	if req.Tags != nil {
+		if tags, err = models.ParseTags(*req.Tags...); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
+
 	err = h.videoService.UpdateVideo(
 		uint(id),
 		req.Title,
 		req.Description,
+		tags,
 		req.IsPasswordProtected,
 		req.Password,
 	)

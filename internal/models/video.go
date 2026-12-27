@@ -14,6 +14,7 @@ type Video struct {
 	Slug                string    `gorm:"uniqueIndex;size:20" json:"slug"`
 	Title               string    `gorm:"size:255" json:"title"`
 	Description         string    `gorm:"type:text" json:"description"`
+	Tags                Tags      `json:"tags"`
 	OriginalFilename    string    `gorm:"size:255" json:"original_filename"`
 	OriginalPath        string    `gorm:"size:500" json:"original_path"`
 	HLSPath             string    `gorm:"size:500" json:"hls_path"`

@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title data-i18n="page_title">视频分享平台 - VideoShare</title>
+    <link rel="stylesheet" href="{{ asset "/static/css/tags.css" }}">
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
@@ -205,6 +206,11 @@
             </div>
 
             <div class="form-group">
+                <label id="tagsLabel">标签 (可选，最多 5 个)</label>
+                <div id="tags"></div>
+            </div>
+
+            <div class="form-group">
                 <div class="checkbox-group" onclick="document.getElementById('passwordProtected').click()">
                     <input type="checkbox" id="passwordProtected" onclick="event.stopPropagation(); togglePassword()">
                     <label id="passwordLabel">设置密码保护</label>
@@ -235,7 +241,9 @@
         <div class="result" id="result"></div>
     </div>
 
+    <script src="{{ asset "/static/js/tags.js" }}"></script>
     <script>
+        const tagInput = createTagInput(document.getElementById('tags'), {{ .tags }});
         const uploadArea = document.getElementById('uploadArea');
         const fileInput = document.getElementById('videoFile');
         const fileInfo = document.getElementById('fileInfo');
@@ -253,6 +261,8 @@
                 titlePlaceholder: '留空则使用文件名',
                 descLabel: '视频描述 (可选)',
                 descPlaceholder: '描述这个视频...',
+                tagsLabel: '标签 (可选，最多 5 个)',
+                tagsPlaceholder: '输入后按回车或逗号',
                 passwordLabel: '设置密码保护',
                 passwordFieldLabel: '视频密码',
                 passwordPlaceholder: '输入密码...',
@@ -276,6 +286,8 @@
                 titlePlaceholder: 'Leave blank to use filename',
                 descLabel: 'Video Description (Optional)',
                 descPlaceholder: 'Describe this video...',
+                tagsLabel: 'Tags (Optional, up to 5)',
+                tagsPlaceholder: 'Press Enter or comma to add',
                 passwordLabel: 'Set Password Protection',
                 passwordFieldLabel: 'Video Password',
                 passwordPlaceholder: 'Enter password...',
@@ -293,6 +305,7 @@
         };
 
         let currentLang = 'zh';
+        tagInput.setPlaceholder(translations[currentLang].tagsPlaceholder);
 
         function switchLang(lang) {
             currentLang = lang;
@@ -307,6 +320,8 @@
             document.getElementById('title').placeholder = t.titlePlaceholder;
             document.getElementById('descLabel').textContent = t.descLabel;
             document.getElementById('description').placeholder = t.descPlaceholder;
+            document.getElementById('tagsLabel').textContent = t.tagsLabel;
+            tagInput.setPlaceholder(t.tagsPlaceholder);
             document.getElementById('passwordLabel').textContent = t.passwordLabel;
             document.getElementById('passwordFieldLabel').textContent = t.passwordFieldLabel;
             document.getElementById('videoPassword').placeholder = t.passwordPlaceholder;
@@ -372,6 +387,7 @@
             formData.append('video', file);
             formData.append('title', document.getElementById('title').value);
             formData.append('description', document.getElementById('description').value);
+            tagInput.get().forEach(tag => formData.append('tags', tag));
             formData.append('password_protected', document.getElementById('passwordProtected').checked);
             if (document.getElementById('passwordProtected').checked) {
                 formData.append('password', document.getElementById('videoPassword').value);
@@ -403,6 +419,7 @@
                     `;
                     document.getElementById('result').style.display = 'block';
                     document.getElementById('uploadForm').reset();
+                    tagInput.set([]);
                     fileInfo.style.display = 'none';
                     subtitleInfo.style.display = 'none';
                 } else {

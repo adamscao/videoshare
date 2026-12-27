@@ -1,0 +1,54 @@
+.tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border: 0;
+    border-radius: 12px;
+    background: #e8f0fe;
+    color: #2c5aa0;
+    font: inherit;
+    font-size: 13px;
+    line-height: 18px;
+}
+button.tag { cursor: pointer; }
+button.tag:hover { background: #d2e3fc; }
+button.tag.active { background: #3498db; color: #fff; }
+
+.tag-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 6px 10px;
+    border: 2px solid #e0e0e0;
+    border-radius: 8px;
+    cursor: text;
+}
+.tag-box:focus-within { border-color: #667eea; }
+.tag-box .tag { padding-right: 2px; }
+.tag-box .tag button {
+    min-width: 26px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: 17px;
+    line-height: 18px;
+    cursor: pointer;
+}
+.tag-box input {
+    flex: 1;
+    min-width: 120px;
+    padding: 4px 0;
+    border: 0;
+    outline: none;
+    background: none;
+    font: inherit;
+    font-size: 16px; /* below 16px iOS zooms in on focus */
+}
+.tag-box input[hidden] { display: none; }
+.tag-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tag-suggestions:empty { display: none; }
+.tag-suggestions .tag { background: #f0f0f0; color: #555; }
+
+.tag-list { display: flex; flex-wrap: wrap; gap: 6px; }

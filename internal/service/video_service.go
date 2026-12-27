@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/adamscao/videoshare/internal/config"
 	"github.com/adamscao/videoshare/internal/database"
@@ -78,7 +79,7 @@ func (s *VideoService) CreateVideo(originalPath, filename, title, description, u
 // CreateVideoAsync saves a video record immediately with status=pending and
 // starts HLS transcoding in the background. Returns the video with its slug
 // so the caller can redirect the user right away.
-func (s *VideoService) CreateVideoAsync(originalPath, filename, title, description, uploadType string, setPassword bool, password string) (*models.Video, error) {
+func (s *VideoService) CreateVideoAsync(originalPath, filename, title, description string, tags models.Tags, uploadType string, setPassword bool, password string) (*models.Video, error) {
 	slug, err := s.generateUniqueSlug()
 	if err != nil {
 		return nil, err
@@ -93,6 +94,7 @@ func (s *VideoService) CreateVideoAsync(originalPath, filename, title, descripti
 		Slug:                slug,
 		Title:               title,
 		Description:         description,
+		Tags:                tags,
 		OriginalFilename:    filename,
 		OriginalPath:        originalPath,
 		FileSize:            fileInfo.Size(),
@@ -213,12 +215,53 @@ func (s *VideoService) GetAllVideos() ([]models.Video, error) {
 	return videos, nil
 }
 
-// UpdateVideo updates video information
-func (s *VideoService) UpdateVideo(id uint, title, description string, isPasswordProtected bool, password string) error {
+// AllTags returns every tag in use, the most used first.
+func (s *VideoService) AllTags() []string {
+	var videos []models.Video
+	database.DB.Select("tags").Find(&videos)
+	names := []string{}
+	for _, tag := range CountTags(videos) {
+		names = append(names, tag.Name)
+	}
+	return names
+}
+
+type TagCount struct {
+	Name  string
+	Count int
+}
+
+// CountTags counts how many of the videos have each tag, the most used first.
+func CountTags(videos []models.Video) []TagCount {
+	counts := map[string]int{}
+	for _, video := range videos {
+		for _, tag := range video.Tags {
+			counts[tag]++
+		}
+	}
+	tags := make([]TagCount, 0, len(counts))
+	for name, count := range counts {
+		tags = append(tags, TagCount{name, count})
+	}
+	sort.Slice(tags, func(i, j int) bool {
+		if tags[i].Count != tags[j].Count {
+			return tags[i].Count > tags[j].Count
+		}
+		return tags[i].Name < tags[j].Name
+	})
+	return tags
+}
+
+// UpdateVideo updates video information; nil tags are left unchanged.
+func (s *VideoService) UpdateVideo(id uint, title, description string, tags models.Tags, isPasswordProtected bool, password string) error {
 	updates := map[string]interface{}{
 		"title":                 title,
 		"description":           description,
 		"is_password_protected": isPasswordProtected,
+	}
+
+	if tags != nil {
+		updates["tags"] = tags
 	}
 
 	// Update password if provided
