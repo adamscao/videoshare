@@ -19,17 +19,23 @@ const (
 
 const translatePrompt = `You translate video subtitles into natural, concise Simplified Chinese.
 
-Input: a JSON object with the video "title", "context" (preceding lines, for reference only) and "lines", an array of consecutive subtitle lines {"id","text"}. A sentence may span several lines.
+Input: a JSON object with the video "title", "context" (preceding lines {"text","zh"} with their translation if known, for reference only) and "lines", an array of consecutive subtitle lines {"id","text"}. A sentence may span several lines.
 
 Output: a JSON object {"lines":[{"id":<same id>,"src":"<first 10 characters of that line, copied>","zh":"<translation of that line only>"}]}
 
 Rules:
+- Never repeat in "zh" what the previous line already says.
 - Exactly one output entry per entry of "lines", in the same order. Never translate "context".
 - When a sentence spans several lines, split the Chinese over the same lines so that each part matches its own line. Never repeat a part or move it to another line.
 - Leave no English words in "zh" except names, brands and acronyms.
 - Drop filler words and stutters. Keep names and terms consistent.
 - "zh" must never be empty.
 - Output JSON only.`
+
+type contextLine struct {
+	Text string `json:"text"`
+	Zh   string `json:"zh,omitempty"`
+}
 
 type translateLine struct {
 	ID   int    `json:"id"`
@@ -120,13 +126,18 @@ func (c *aiClient) translateLines(cues []Cue, ids []int, title string) error {
 func (c *aiClient) requestTranslation(cues []Cue, ids []int, title string, lenient bool) error {
 	var request struct {
 		Title   string          `json:"title"`
-		Context []string        `json:"context"`
+		Context []contextLine   `json:"context"`
 		Lines   []translateLine `json:"lines"`
 	}
 	request.Title = title
-	request.Context = []string{}
+	request.Context = []contextLine{}
+	batchStart := ids[0] / translateBatch * translateBatch
 	for i := max(0, ids[0]-translateContext); i < ids[0]; i++ {
-		request.Context = append(request.Context, cues[i].Text)
+		line := contextLine{Text: cues[i].Text}
+		if i >= batchStart { // earlier translations belong to another worker
+			line.Zh = cues[i].Translation
+		}
+		request.Context = append(request.Context, line)
 	}
 	wanted := make(map[int]bool, len(ids))
 	for _, id := range ids {
@@ -158,7 +169,9 @@ func (c *aiClient) requestTranslation(cues []Cue, ids []int, title string, lenie
 		if !wanted[line.ID] || zh == "" || !sameStart(cues[line.ID].Text, line.Src) {
 			continue
 		}
-		if lenient || !hasLeftover(cues[line.ID].Text, zh) {
+		repeated := line.ID%translateBatch > 0 && zh == cues[line.ID-1].Translation &&
+			!sameStart(cues[line.ID].Text, cues[line.ID-1].Text)
+		if lenient || (!repeated && !hasLeftover(cues[line.ID].Text, zh)) {
 			cues[line.ID].Translation = zh
 		}
 	}

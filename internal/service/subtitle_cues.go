@@ -28,7 +28,7 @@ func buildCues(t *Transcript) []Cue {
 	var cues []Cue
 	if len(t.Words) == 0 {
 		for _, seg := range t.Segments {
-			if text := strings.TrimSpace(seg.Text); text != "" {
+			if text := strings.TrimSpace(soundNote.ReplaceAllString(seg.Text, "")); len(letters(text)) > 0 {
 				cues = append(cues, Cue{Start: seg.Start, End: seg.End, Text: text})
 			}
 		}
@@ -48,10 +48,7 @@ func buildCues(t *Transcript) []Cue {
 		}
 		sentence = nil
 	}
-	for _, w := range t.Words {
-		if strings.TrimSpace(w.Word) == "" {
-			continue
-		}
+	for _, w := range dropSoundNotes(t.Words) {
 		if n := len(sentence); n > 0 && w.Start-sentence[n-1].End > cueMaxGap {
 			flush()
 		}
@@ -63,6 +60,42 @@ func buildCues(t *Transcript) []Cue {
 	flush()
 
 	return smoothCues(cues, limit)
+}
+
+// dropSoundNotes removes labels like "*water splashing*" or "[music]", which may
+// span several words, and stray dashes and notes.
+func dropSoundNotes(words []TranscriptWord) []TranscriptWord {
+	const maxNoteWords = 8
+	var out []TranscriptWord
+	for i := 0; i < len(words); i++ {
+		text := strings.TrimSpace(words[i].Word)
+		if strings.HasPrefix(text, "*") || strings.HasPrefix(text, "[") {
+			end := "]"
+			if text[0] == '*' {
+				end = "*"
+			}
+			closing := -1
+			for j := i; j < min(i+maxNoteWords, len(words)); j++ {
+				rest := strings.TrimSpace(words[j].Word)
+				if j == i {
+					rest = rest[1:]
+				}
+				if strings.Contains(rest, end) {
+					closing = j
+					break
+				}
+			}
+			if closing >= 0 {
+				i = closing
+				continue
+			}
+		}
+		if strings.Trim(text, "-–—♪♫* ") == "" {
+			continue
+		}
+		out = append(out, words[i])
+	}
+	return out
 }
 
 func joinWords(words []TranscriptWord) string {
@@ -138,9 +171,12 @@ func smoothCues(cues []Cue, limit int) []Cue {
 		out = append(out, cue)
 	}
 	for i := range out {
+		if i > 0 { // word times of neighbouring pieces can overlap slightly
+			out[i].Start = math.Max(out[i].Start, out[i-1].End)
+		}
 		end := math.Max(out[i].End, out[i].Start+cueMinSeconds)
 		if i+1 < len(out) {
-			end = math.Min(end, out[i+1].Start)
+			end = math.Min(end, math.Max(out[i+1].Start, out[i].Start+0.1))
 		}
 		out[i].End = math.Max(end, out[i].Start+0.1)
 	}

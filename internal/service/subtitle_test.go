@@ -316,3 +316,39 @@ func TestTranslateAsksAgainForLeftoverWords(t *testing.T) {
 		t.Errorf("%v %q", err, cues[0].Translation)
 	}
 }
+
+func TestDropSoundNotes(t *testing.T) {
+	in := words(0, 0.5, " *water", " splashing*", " -", " Help!", " [Music]", " Now", " *", " go.")
+	if got := joinWords(dropSoundNotes(in)); got != "Help! Now go." {
+		t.Errorf("got %q", got)
+	}
+	unclosed := words(0, 0.5, " *oops", " still", " speech")
+	if got := len(dropSoundNotes(unclosed)); got != 3 {
+		t.Errorf("unclosed note swallowed speech, %d words left", got)
+	}
+}
+
+func TestSmoothCuesRemovesOverlap(t *testing.T) {
+	cues := smoothCues([]Cue{{Start: 0, End: 5, Text: "a"}, {Start: 4.8, End: 8, Text: "b"}}, cueMaxWidth)
+	if cues[1].Start < cues[0].End {
+		t.Errorf("overlap: %+v", cues)
+	}
+}
+
+func TestTranslateAsksAgainForRepeatedLines(t *testing.T) {
+	c := fakeAI(t, func(call int, lines []translateLine) (int, interface{}) {
+		var out []outLine
+		for _, l := range lines {
+			zh := "只会更糟"
+			if call > 1 {
+				zh = "源于美国的干预"
+			}
+			out = append(out, outLine{l.ID, l.Text, zh})
+		}
+		return 200, out
+	})
+	cues := []Cue{{Text: "in the country resulting"}, {Text: "from the intervention"}}
+	if err := c.translateCues(cues, ""); err != nil || cues[1].Translation != "源于美国的干预" {
+		t.Errorf("%v %+v", err, cues)
+	}
+}
