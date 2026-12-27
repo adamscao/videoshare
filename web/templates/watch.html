@@ -56,6 +56,20 @@
             color: #888;
             font-size: 14px;
         }
+        .download-btn {
+            display: inline-block;
+            margin-top: 16px;
+            padding: 10px 20px;
+            background: #3ea6ff;
+            color: #0f0f0f;
+            border-radius: 18px;
+            text-decoration: none;
+            font-size: 14px;
+            font-weight: 500;
+        }
+        .download-btn:hover {
+            background: #65b8ff;
+        }
         .back-link {
             display: inline-block;
             margin-bottom: 20px;
@@ -161,6 +175,9 @@
                 <span>💾 {{ printf "%.2f" (divf .video.FileSize 1048576) }} MB</span>
                 {{ end }}
             </div>
+            {{ if .canDownload }}
+            <a href="/api/video/{{ .slug }}/download" class="download-btn">⬇️ 下载视频</a>
+            {{ end }}
         </div>
     </div>
 

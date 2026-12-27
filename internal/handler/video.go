@@ -1,11 +1,14 @@
 package handler
 
 import (
+	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
 
 	"github.com/adamscao/videoshare/internal/config"
 	"github.com/adamscao/videoshare/internal/middleware"
+	"github.com/adamscao/videoshare/internal/models"
 	"github.com/adamscao/videoshare/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -53,6 +56,7 @@ func (h *VideoHandler) ShowVideoPage(c *gin.Context) {
 		"subtitleConfig": h.config.Subtitle,
 		"videoReady":     status == "ready",
 		"videoFailed":    status == "failed",
+		"canDownload":    status == "ready" && originalExists(video),
 	})
 }
 
@@ -172,6 +176,50 @@ func (h *VideoHandler) ServeHLSSegment(c *gin.Context) {
 
 	segmentPath := filepath.Join(filepath.Dir(video.HLSPath), segment)
 	c.File(segmentPath)
+}
+
+// DownloadVideo sends the original uploaded file as an attachment
+func (h *VideoHandler) DownloadVideo(c *gin.Context) {
+	slug := c.Param("slug")
+
+	video, err := h.videoService.GetVideoBySlug(slug)
+	if err != nil {
+		c.Status(http.StatusNotFound)
+		return
+	}
+
+	// Check access permission
+	if video.IsPasswordProtected && !h.isVideoUnlocked(c, video.Slug) {
+		c.Status(http.StatusForbidden)
+		return
+	}
+
+	if !originalExists(video) {
+		c.Status(http.StatusNotFound)
+		return
+	}
+
+	filename := video.OriginalFilename
+	if filename == "" {
+		filename = filepath.Base(video.OriginalPath)
+	}
+	// FormatMediaType handles quoting and RFC 2231 encoding of non-ASCII names
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": filename})
+	if disposition == "" {
+		disposition = "attachment"
+	}
+	c.Header("Content-Disposition", disposition)
+	c.File(video.OriginalPath)
+}
+
+// originalExists reports whether the original file is still on disk
+// (older videos may only have their HLS output left).
+func originalExists(video *models.Video) bool {
+	if video.OriginalPath == "" {
+		return false
+	}
+	info, err := os.Stat(video.OriginalPath)
+	return err == nil && info.Mode().IsRegular()
 }
 
 func (h *VideoHandler) isVideoUnlocked(c *gin.Context, slug string) bool {
