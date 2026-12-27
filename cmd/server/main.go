@@ -188,6 +188,8 @@ func setupRouter(
 		adminAPI.GET("/videos/:id", adminHandler.GetVideo)
 		adminAPI.PUT("/videos/:id", adminHandler.UpdateVideo)
 		adminAPI.DELETE("/videos/:id", adminHandler.DeleteVideo)
+		adminAPI.POST("/videos/batch", adminHandler.BatchVideos)
+		adminAPI.POST("/subtitles/cancel", adminHandler.CancelSubtitles)
 		adminAPI.POST("/import", adminHandler.ImportVideos)
 		adminAPI.GET("/import/progress", adminHandler.GetImportProgress)
 		adminAPI.GET("/settings", adminHandler.GetSettings)

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>管理后台 - VideoShare</title>
     <link rel="stylesheet" href="{{ asset "/static/css/tags.css" }}">
+    <link rel="stylesheet" href="{{ asset "/static/css/batch.css" }}">
     <style>
         * {
             margin: 0;
@@ -338,6 +339,10 @@
                 </div>
             </div>
 
+            <div class="subtitle-queue" id="subtitleQueue" hidden>
+                <span id="subtitleQueueText"></span>
+                <button type="button" class="btn btn-secondary btn-small" id="cancelQueue">停止排队</button>
+            </div>
             <div class="tag-list" id="tagFilter" style="margin-bottom: 15px;">
                 {{ range .tags }}<button type="button" class="tag" data-tag="{{ .Name }}">{{ .Name }} ({{ .Count }})</button>{{ end }}
             </div>
@@ -346,6 +351,7 @@
             <table>
                 <thead>
                     <tr>
+                        <th class="select-cell"><input type="checkbox" autocomplete="off" id="selectAll" aria-label="全选当前列表"></th>
                         <th>视频</th>
                         <th>状态</th>
                         <th>字幕</th>
@@ -358,7 +364,9 @@
                     {{ range .videos }}
                     <tr data-title="{{ .Title }}"
                         data-size="{{ printf "%.2f" (divf .FileSize 1048576) }}"
-                        data-date="{{ .CreatedAt.Format "2006-01-02 15:04" }}">
+                        data-date="{{ .CreatedAt.Format "2006-01-02 15:04" }}"
+                        data-id="{{ .ID }}" data-duration="{{ .Duration }}"{{ if .SubtitlePath }} data-has-subtitle{{ end }}>
+                        <td class="select-cell"><input type="checkbox" autocomplete="off" class="row-select" aria-label="选择 {{ .Title }}"></td>
                         <td>
                             <div class="video-title">{{ .Title }}</div>
                             <div class="video-slug"><a href="/v/{{ .Slug }}" target="_blank" style="color: #3498db; text-decoration: none;">/v/{{ .Slug }}</a></div>
@@ -375,9 +383,11 @@
                             <span class="badge badge-public">🌐 公开</span>
                             {{ end }}
                         </td>
-                        <td>
-                            {{ if eq .SubtitleStatus "processing" }}
-                            <span class="badge" data-subtitle-pending="{{ .ID }}">⏳ 生成中</span>
+                        <td data-subtitle-cell="{{ .ID }}">
+                            {{ if eq .SubtitleStatus "queued" }}
+                            <span class="badge" data-subtitle-pending="queued">🕒 排队中</span>
+                            {{ else if eq .SubtitleStatus "processing" }}
+                            <span class="badge" data-subtitle-pending="processing">⏳ 生成中</span>
                             {{ else }}
                             {{ if eq .SubtitleStatus "failed" }}
                             <div style="color: #e74c3c; font-size: 12px; max-width: 220px; margin-bottom: 4px; word-break: break-word;">❌ {{ .SubtitleError }}</div>
@@ -450,6 +460,32 @@
         </div>
     </div>
 
+    <div class="batch-bar" id="batchBar" hidden>
+        <strong>已选 <span id="batchCount">0</span> 个</strong>
+        <button type="button" class="btn btn-primary btn-small" data-batch="add-tags">添加标签</button>
+        <button type="button" class="btn btn-secondary btn-small" data-batch="remove-tags">移除标签</button>
+        <button type="button" class="btn btn-success btn-small" data-batch="generate-subtitles">生成字幕</button>
+        <button type="button" class="btn btn-danger btn-small" data-batch="delete">删除</button>
+        <button type="button" class="btn-link" id="batchClear">取消选择</button>
+    </div>
+
+    <dialog id="batchDialog" class="batch-dialog">
+        <form method="dialog" id="batchForm">
+            <h3 id="batchTitle"></h3>
+            <p id="batchText"></p>
+            <div id="batchTags" data-for="add-tags"></div>
+            <div id="batchRemoveTags" class="tag-list" data-for="remove-tags"></div>
+            <label data-for="generate-subtitles" id="overwriteRow"><input type="checkbox" id="batchOverwrite"> <span id="overwriteText"></span></label>
+            <ul id="batchList" data-for="delete result"></ul>
+            <label data-for="delete">视频文件没有备份，删除后无法恢复。输入数量 <strong id="deleteCount"></strong> 确认：
+                <input id="batchConfirm" inputmode="numeric" autocomplete="off"></label>
+            <div class="batch-buttons">
+                <button type="button" class="btn btn-secondary" id="batchCancel">取消</button>
+                <button type="submit" class="btn btn-primary" id="batchSubmit">确定</button>
+            </div>
+        </form>
+    </dialog>
+
     <div id="notification" class="notification"></div>
 
     <script src="{{ asset "/static/js/tags.js" }}"></script>
@@ -489,6 +525,7 @@
             });
             document.querySelectorAll('[data-tag]').forEach(el => el.classList.toggle('active', el.dataset.tag === tag));
             document.getElementById('videoCount').textContent = visibleCount;
+            document.dispatchEvent(new Event('rowsfiltered'));
         }
 
         function clearSearch() {
@@ -722,7 +759,8 @@
                     showNotification('删除成功', 'success');
                     setTimeout(() => location.reload(), 1000);
                 } else {
-                    showNotification('删除失败', 'error');
+                    const result = await response.json().catch(() => ({}));
+                    showNotification('删除失败: ' + (result.error || '未知错误'), 'error');
                 }
             } catch (error) {
                 showNotification('网络错误', 'error');
@@ -747,20 +785,6 @@
             } catch (error) {
                 showNotification('网络错误: ' + error.message, 'error');
             }
-        }
-
-        // Reload once every running subtitle job has finished
-        const pendingSubtitles = [...document.querySelectorAll('[data-subtitle-pending]')].map(el => el.dataset.subtitlePending);
-        if (pendingSubtitles.length) {
-            const timer = setInterval(async () => {
-                try {
-                    const videos = await Promise.all(pendingSubtitles.map(id => fetch(`/api/admin/videos/${id}`).then(r => r.json())));
-                    if (videos.every(v => v.subtitle_status !== 'processing')) {
-                        clearInterval(timer);
-                        location.reload();
-                    }
-                } catch (error) { /* try again next time */ }
-            }, 4000);
         }
 
         // Logout
@@ -825,5 +849,6 @@
         // Check scan status when page loads
         window.addEventListener('DOMContentLoaded', checkScanStatusOnLoad);
     </script>
+    <script src="{{ asset "/static/js/batch.js" }}"></script>
 </body>
 </html>

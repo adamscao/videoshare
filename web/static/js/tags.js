@@ -47,7 +47,7 @@ function createTagInput(root, known = []) {
             button.type = 'button';
             button.className = 'tag';
             button.textContent = name;
-            // keep focus in the input, so its blur handler does not add the half-typed text
+            // keep focus in the input, so the next tag can be typed right away
             button.onmousedown = e => e.preventDefault();
             button.onclick = () => { input.value = ''; add(name); };
             return button;
@@ -84,7 +84,8 @@ function createTagInput(root, known = []) {
     };
     input.addEventListener('input', onText);
     input.addEventListener('compositionend', () => onText({ isComposing: false }));
-    input.addEventListener('blur', commit);
+    // No commit on blur: the layout would shift under the button being clicked.
+    // get() picks up text that was typed but not confirmed.
     box.addEventListener('click', e => { if (e.target === box) input.focus(); });
 
     render();

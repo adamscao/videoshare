@@ -32,18 +32,19 @@ type SubtitleService struct {
 
 	jobMu   sync.Mutex // one job at a time: ffmpeg + API calls
 	stateMu sync.Mutex
-	active  map[uint]bool
+	jobs    map[uint]string // SubtitleQueued or SubtitleProcessing
 }
 
 func NewSubtitleService(cfg *config.Config) *SubtitleService {
 	return &SubtitleService{
 		config: cfg,
 		ai:     newAIClient(cfg.AI),
-		active: make(map[uint]bool),
+		jobs:   make(map[uint]string),
 	}
 }
 
-// RecoverInterrupted marks jobs cut off by a restart as failed so they can be retried.
+// RecoverInterrupted continues the queue after a restart. The job that was
+// running is marked as failed instead, in case it is what brought the service down.
 func (s *SubtitleService) RecoverInterrupted() {
 	database.DB.Model(&models.Video{}).
 		Where("subtitle_status = ?", models.SubtitleProcessing).
@@ -51,6 +52,15 @@ func (s *SubtitleService) RecoverInterrupted() {
 			"subtitle_status": models.SubtitleFailed,
 			"subtitle_error":  "服务重启，任务中断，请重试",
 		})
+
+	var ids []uint
+	database.DB.Model(&models.Video{}).Where("subtitle_status = ?", models.SubtitleQueued).
+		Order("created_at DESC").Pluck("id", &ids)
+	for _, id := range ids {
+		if err := s.Start(id); err != nil && !errors.Is(err, ErrSubtitleBusy) {
+			setSubtitleState(id, models.SubtitleFailed, err.Error())
+		}
+	}
 }
 
 // Start queues subtitle generation in the background. Progress is stored in
@@ -62,21 +72,30 @@ func (s *SubtitleService) Start(videoID uint) error {
 
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
-	if s.active[videoID] {
+	if s.jobs[videoID] != "" {
 		return ErrSubtitleBusy
 	}
-	s.active[videoID] = true
-	setSubtitleState(videoID, models.SubtitleProcessing, "")
+	s.jobs[videoID] = models.SubtitleQueued
+	setSubtitleState(videoID, models.SubtitleQueued, "")
 
 	go func() {
 		s.jobMu.Lock()
 		defer s.jobMu.Unlock()
 
+		s.stateMu.Lock()
+		if s.jobs[videoID] == "" { // cancelled while waiting
+			s.stateMu.Unlock()
+			return
+		}
+		s.jobs[videoID] = models.SubtitleProcessing
+		setSubtitleState(videoID, models.SubtitleProcessing, "")
+		s.stateMu.Unlock()
+
 		err := s.generate(videoID)
 
 		s.stateMu.Lock()
 		defer s.stateMu.Unlock()
-		delete(s.active, videoID)
+		delete(s.jobs, videoID)
 		if err != nil {
 			log.Printf("subtitle: video %d failed: %v", videoID, err)
 			setSubtitleState(videoID, models.SubtitleFailed, err.Error())
@@ -85,6 +104,35 @@ func (s *SubtitleService) Start(videoID uint) error {
 		setSubtitleState(videoID, "", "")
 	}()
 	return nil
+}
+
+// Cancel drops a waiting job. It returns false when the job is already running.
+func (s *SubtitleService) Cancel(videoID uint) bool {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	switch s.jobs[videoID] {
+	case models.SubtitleProcessing:
+		return false
+	case models.SubtitleQueued:
+		delete(s.jobs, videoID)
+		setSubtitleState(videoID, "", "")
+	}
+	return true
+}
+
+// CancelQueued drops all waiting jobs and returns how many there were.
+func (s *SubtitleService) CancelQueued() int {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	cancelled := 0
+	for id, state := range s.jobs {
+		if state == models.SubtitleQueued {
+			delete(s.jobs, id)
+			setSubtitleState(id, "", "")
+			cancelled++
+		}
+	}
+	return cancelled
 }
 
 func setSubtitleState(videoID uint, status, message string) {

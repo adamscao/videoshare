@@ -134,8 +134,12 @@ func (h *AdminHandler) DeleteVideo(c *gin.Context) {
 		return
 	}
 
-	if err := h.videoService.DeleteVideo(uint(id)); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	if err := h.deleteVideo(uint(id)); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, service.ErrSubtitleBusy) {
+			status = http.StatusConflict
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
 
