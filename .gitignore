@@ -1,6 +1,6 @@
 # Binaries
 videoshare
-server
+/server
 videocli
 *.exe
 *.dll
