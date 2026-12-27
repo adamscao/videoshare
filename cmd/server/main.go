@@ -1,12 +1,15 @@
 package main
 
 import (
+	"crypto/sha256"
 	"flag"
 	"fmt"
 	"html/template"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/adamscao/videoshare/internal/config"
 	"github.com/adamscao/videoshare/internal/database"
@@ -21,6 +24,10 @@ func main() {
 	configPath := flag.String("config", "config.yaml", "Path to config file")
 	initAdmin := flag.Bool("init-admin", false, "Initialize admin user")
 	flag.Parse()
+
+	if os.Getenv(gin.EnvGinMode) == "" {
+		gin.SetMode(gin.ReleaseMode)
+	}
 
 	// Load configuration
 	cfg, err := config.LoadConfig(*configPath)
@@ -60,6 +67,9 @@ func main() {
 	videoHandler := handler.NewVideoHandler(cfg, videoService)
 	adminHandler := handler.NewAdminHandler(videoService, importService, subtitleService)
 
+	subtitleService.RecoverInterrupted()
+	go videoService.BackfillPosters()
+
 	// Setup router
 	r := setupRouter(cfg, authHandler, uploadHandler, videoHandler, adminHandler)
 
@@ -78,10 +88,17 @@ func setupRouter(
 	videoHandler *handler.VideoHandler,
 	adminHandler *handler.AdminHandler,
 ) *gin.Engine {
-	r := gin.Default()
+	r := gin.New()
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{
+		// one line per HLS segment would drown everything else
+		Skip: func(c *gin.Context) bool {
+			return strings.HasPrefix(c.Request.URL.Path, "/hls/") && c.Writer.Status() < 400
+		},
+	}), gin.Recovery())
 
 	// Set custom template functions
 	funcMap := template.FuncMap{
+		"asset": assetURL,
 		"divf": func(a interface{}, b interface{}) float64 {
 			var af, bf float64
 			switch v := a.(type) {
@@ -142,7 +159,13 @@ func setupRouter(
 	// Subtitle file serving
 	r.GET("/subtitles/:filename", func(c *gin.Context) {
 		filename := c.Param("filename")
+		if filepath.Ext(filename) != ".vtt" {
+			c.Status(http.StatusNotFound)
+			return
+		}
 		subtitlePath := filepath.Join(cfg.Storage.SubtitlesDir, filename)
+		c.Header("Content-Type", "text/vtt; charset=utf-8")
+		c.Header("Cache-Control", "no-cache")
 		c.File(subtitlePath)
 	})
 
@@ -174,6 +197,16 @@ func setupRouter(
 	}
 
 	return r
+}
+
+// assetURL adds a content hash, so browsers fetch a changed file right away
+// and can cache it otherwise.
+func assetURL(path string) string {
+	data, err := os.ReadFile(filepath.Join("web", path))
+	if err != nil {
+		return path
+	}
+	return fmt.Sprintf("%s?v=%x", path, sha256.Sum256(data))[:len(path)+3+12]
 }
 
 func initializeAdmin() {

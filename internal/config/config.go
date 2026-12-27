@@ -13,7 +13,7 @@ type Config struct {
 	Upload   UploadConfig   `yaml:"upload"`
 	FFmpeg   FFmpegConfig   `yaml:"ffmpeg"`
 	Session  SessionConfig  `yaml:"session"`
-	OpenAI   OpenAIConfig   `yaml:"openai"`
+	AI       AIConfig       `yaml:"ai"`
 	Subtitle SubtitleConfig `yaml:"subtitle"`
 }
 
@@ -28,17 +28,17 @@ type DatabaseConfig struct {
 }
 
 type StorageConfig struct {
-	VideosDir     string `yaml:"videos_dir"`
-	OriginalsDir  string `yaml:"originals_dir"`
-	HLSDir        string `yaml:"hls_dir"`
-	ImportDir     string `yaml:"import_dir"`
-	SubtitlesDir  string `yaml:"subtitles_dir"`
+	VideosDir    string `yaml:"videos_dir"`
+	OriginalsDir string `yaml:"originals_dir"`
+	HLSDir       string `yaml:"hls_dir"`
+	ImportDir    string `yaml:"import_dir"`
+	SubtitlesDir string `yaml:"subtitles_dir"`
 }
 
 type UploadConfig struct {
-	MaxSize        int64    `yaml:"max_size"`
-	AllowedTypes   []string `yaml:"allowed_types"`
-	SubtitleTypes  []string `yaml:"subtitle_types"`
+	MaxSize       int64    `yaml:"max_size"`
+	AllowedTypes  []string `yaml:"allowed_types"`
+	SubtitleTypes []string `yaml:"subtitle_types"`
 }
 
 type FFmpegConfig struct {
@@ -53,7 +53,8 @@ type SessionConfig struct {
 	MaxAge int    `yaml:"max_age"`
 }
 
-type OpenAIConfig struct {
+// AIConfig is an OpenAI-compatible API used for transcription and translation.
+type AIConfig struct {
 	APIKey           string `yaml:"api_key"`
 	APIBase          string `yaml:"api_base"`
 	WhisperModel     string `yaml:"whisper_model"`
@@ -67,10 +68,7 @@ type SubtitleConfig struct {
 	OriginalFont  string `yaml:"original_font"`
 	FontSize      string `yaml:"font_size"`
 	Background    string `yaml:"background"`
-	Position      string `yaml:"position"`
 }
-
-var GlobalConfig *Config
 
 // LoadConfig loads configuration from file
 func LoadConfig(path string) (*Config, error) {
@@ -85,6 +83,15 @@ func LoadConfig(path string) (*Config, error) {
 		return nil, err
 	}
 
-	GlobalConfig = &config
+	if config.AI.APIBase == "" {
+		config.AI.APIBase = "https://api.deepinfra.com/v1/openai"
+	}
+	if config.AI.WhisperModel == "" {
+		config.AI.WhisperModel = "openai/whisper-large-v3"
+	}
+	if config.AI.TranslationModel == "" {
+		config.AI.TranslationModel = "Qwen/Qwen4-35B-A3B"
+	}
+
 	return &config, nil
 }

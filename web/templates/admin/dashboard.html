@@ -366,10 +366,15 @@
                             {{ end }}
                         </td>
                         <td>
-                            {{ if .SubtitlePath }}
-                            <span class="badge badge-success">📄 有字幕</span>
+                            {{ if eq .SubtitleStatus "processing" }}
+                            <span class="badge" data-subtitle-pending="{{ .ID }}">⏳ 生成中</span>
                             {{ else }}
-                            <button class="btn btn-secondary btn-small" onclick="generateSubtitle({{ .ID }})">生成字幕</button>
+                            {{ if eq .SubtitleStatus "failed" }}
+                            <div style="color: #e74c3c; font-size: 12px; max-width: 220px; margin-bottom: 4px; word-break: break-word;">❌ {{ .SubtitleError }}</div>
+                            {{ else if .SubtitlePath }}
+                            <span class="badge badge-success">📄 有字幕</span>
+                            {{ end }}
+                            <button class="btn btn-secondary btn-small" onclick="generateSubtitle({{ .ID }}, {{ if .SubtitlePath }}true{{ else }}false{{ end }})">{{ if .SubtitlePath }}重新生成{{ else }}生成字幕{{ end }}</button>
                             {{ end }}
                         </td>
                         <td>{{ .CreatedAt.Format "2006-01-02 15:04" }}</td>
@@ -698,8 +703,8 @@
         }
 
         // Generate subtitle
-        async function generateSubtitle(videoId) {
-            if (!confirm('生成字幕需要调用 OpenAI API，可能需要几分钟。确定继续吗？')) return;
+        async function generateSubtitle(videoId, exists) {
+            if (exists && !confirm('现有字幕会被覆盖，确定重新生成吗？')) return;
 
             try {
                 const response = await fetch(`/api/admin/videos/${videoId}/generate-subtitle`, {
@@ -708,13 +713,27 @@
                 const result = await response.json();
 
                 if (response.ok) {
-                    showNotification(result.message || '字幕生成已开始，请稍后刷新页面查看', 'success');
+                    location.reload();
                 } else {
                     showNotification('生成失败: ' + (result.error || '未知错误'), 'error');
                 }
             } catch (error) {
                 showNotification('网络错误: ' + error.message, 'error');
             }
+        }
+
+        // Reload once every running subtitle job has finished
+        const pendingSubtitles = [...document.querySelectorAll('[data-subtitle-pending]')].map(el => el.dataset.subtitlePending);
+        if (pendingSubtitles.length) {
+            const timer = setInterval(async () => {
+                try {
+                    const videos = await Promise.all(pendingSubtitles.map(id => fetch(`/api/admin/videos/${id}`).then(r => r.json())));
+                    if (videos.every(v => v.subtitle_status !== 'processing')) {
+                        clearInterval(timer);
+                        location.reload();
+                    }
+                } catch (error) { /* try again next time */ }
+            }, 4000);
         }
 
         // Logout

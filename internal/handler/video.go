@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"fmt"
+	"html/template"
 	"mime"
 	"net/http"
 	"os"
@@ -50,13 +52,22 @@ func (h *VideoHandler) ShowVideoPage(c *gin.Context) {
 		status = "ready"
 	}
 
+	poster := ""
+	if h.videoService.HasPoster(video.Slug) {
+		poster = "/hls/" + video.Slug + "/" + service.PosterFilename
+	}
+
 	c.HTML(http.StatusOK, "watch.html", gin.H{
-		"video":          video,
-		"slug":           video.Slug,
-		"subtitleConfig": h.config.Subtitle,
-		"videoReady":     status == "ready",
-		"videoFailed":    status == "failed",
-		"canDownload":    status == "ready" && originalExists(video),
+		"baseURL":       baseURL(c),
+		"poster":        poster,
+		"duration":      formatDuration(video.Duration),
+		"video":         video,
+		"slug":          video.Slug,
+		"subtitleStyle": subtitleStyle(h.config.Subtitle),
+		"cueMaxSize":    h.config.Subtitle.FontSize,
+		"videoReady":    status == "ready",
+		"videoFailed":   status == "failed",
+		"canDownload":   status == "ready" && originalExists(video),
 	})
 }
 
@@ -154,7 +165,7 @@ func (h *VideoHandler) ServeHLSPlaylist(c *gin.Context) {
 		return
 	}
 
-	c.File(video.HLSPath)
+	h.serveHLSFile(c, video.HLSPath)
 }
 
 // ServeHLSSegment serves HLS segment files
@@ -174,8 +185,48 @@ func (h *VideoHandler) ServeHLSSegment(c *gin.Context) {
 		return
 	}
 
-	segmentPath := filepath.Join(filepath.Dir(video.HLSPath), segment)
-	c.File(segmentPath)
+	h.serveHLSFile(c, filepath.Join(filepath.Dir(video.HLSPath), filepath.Base(segment)))
+}
+
+// Set explicitly: Debian's MIME table maps .ts to Qt translation files.
+var hlsContentTypes = map[string]string{
+	".m3u8": "application/vnd.apple.mpegurl",
+	".ts":   "video/mp2t",
+	".jpg":  "image/jpeg",
+}
+
+func (h *VideoHandler) serveHLSFile(c *gin.Context, path string) {
+	contentType, ok := hlsContentTypes[filepath.Ext(path)]
+	if !ok {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	if _, err := os.Stat(path); err != nil {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	c.Header("Content-Type", contentType)
+	// HLS output never changes; "private" keeps password-protected videos out of shared caches.
+	c.Header("Cache-Control", "private, max-age=604800")
+	c.File(path)
+}
+
+// subtitleStyle builds the CSS variables used by watch.css. The values come from
+// config.yaml; html/template would otherwise reject anything like rgba(...).
+func subtitleStyle(cfg config.SubtitleConfig) template.CSS {
+	return template.CSS(fmt.Sprintf(":root {--cue-background: %s; --cue-chinese-color: %s; --cue-chinese-font: %s; --cue-original-color: %s; --cue-original-font: %s;}",
+		cfg.Background, cfg.ChineseColor, cfg.ChineseFont, cfg.OriginalColor, cfg.OriginalFont))
+}
+
+// formatDuration formats seconds as m:ss or h:mm:ss, empty when unknown.
+func formatDuration(seconds int) string {
+	if seconds <= 0 {
+		return ""
+	}
+	if seconds >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
+	}
+	return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
 }
 
 // DownloadVideo sends the original uploaded file as an attachment

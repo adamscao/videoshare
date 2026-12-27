@@ -1,3 +1,5 @@
+> 早期设计文档，已过时，仅供参考。当前说明见根目录 README.md。
+
 # VideoShare Implementation Guide
 
 ## 已完成功能 ✅

@@ -2,6 +2,9 @@ package handler
 
 import (
 	"fmt"
+	"io"
+	"log"
+	"mime/multipart"
 	"net/http"
 	"path/filepath"
 
@@ -108,19 +111,12 @@ func (h *UploadHandler) UploadVideo(c *gin.Context) {
 	// Handle subtitle file if provided
 	subtitleFile, err := c.FormFile("subtitle")
 	if err == nil && subtitleFile != nil {
-		// Read subtitle file content
-		openedFile, err := subtitleFile.Open()
+		content, err := readFormFile(subtitleFile)
 		if err == nil {
-			defer openedFile.Close()
-			content := make([]byte, subtitleFile.Size)
-			if _, err := openedFile.Read(content); err == nil {
-				// Save subtitle
-				subtitlePath, err := h.subtitleService.SaveUploadedSubtitle(video.Slug, content)
-				if err == nil {
-					// Update video record with subtitle path
-					database.DB.Model(&video).Update("subtitle_path", subtitlePath)
-				}
-			}
+			err = h.subtitleService.SaveUploaded(video, content)
+		}
+		if err != nil {
+			log.Printf("upload: subtitle for %s not saved: %v", video.Slug, err)
 		}
 	}
 
@@ -128,6 +124,15 @@ func (h *UploadHandler) UploadVideo(c *gin.Context) {
 		"slug": video.Slug,
 		"url":  baseURL(c) + "/v/" + video.Slug,
 	})
+}
+
+func readFormFile(header *multipart.FileHeader) ([]byte, error) {
+	file, err := header.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(file)
 }
 
 // baseURL returns scheme://host of the request, honoring reverse proxy headers

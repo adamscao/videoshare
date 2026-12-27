@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up the VideoShare database
+RequiresMountsFor=/export/share/vshare
+
+[Service]
+Type=oneshot
+User=adams
+ExecStart=/home/adams/videoshare/deploy/backup-db.sh

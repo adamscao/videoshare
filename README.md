@@ -9,23 +9,24 @@
 - ✅ **异步转码** - 后台转码不阻塞用户，转码进度实时显示
 - ✅ **智能编码** - 自动检测视频格式，兼容视频直接使用，不兼容格式才转码
 - ✅ **HLS 播放** - 转换为 HLS 格式，确保主流手机和浏览器兼容
-- ✅ **AI 字幕** - Whisper 自动生成字幕，支持中英双语显示
+- ✅ **AI 字幕** - Whisper 自动生成字幕，支持中英双语 / 仅中文显示
+- ✅ **手机播放页** - 续播、倍速、字幕切换、封面、系统分享、原文件下载
 - ✅ **访问控制** - 支持公开视频和密码保护视频
 - ✅ **后台管理** - 完整的视频管理、编辑、删除、导入进度显示
 - ✅ **权限管理** - 可设置上传权限（公开/仅管理员）
 
 ### 技术特性
-- 🚀 使用 Go 1.21+ 开发，高性能低资源占用
+- 🚀 使用 Go 1.26 开发，高性能低资源占用
 - 💾 SQLite 数据库，零配置开箱即用
 - 🎬 智能视频转码：
   - H.264 8-bit + AAC：直接使用（快速）
   - High 10 / 10-bit / HDR / >60fps：转码为兼容格式
   - 异步处理，用户立即获得播放地址
 - 🤖 AI 字幕生成：
-  - Whisper API 精准识别语音
+  - 任意 OpenAI 兼容 API，默认 DeepInfra
   - 自动检测语言，非中文自动翻译
-  - 时间轴准确对齐，支持大文件切分
-  - 保留原始 JSON 便于调试
+  - 逐词时间戳断句，译文逐行校验对齐
+  - 缓存识别结果，重新生成只花翻译费用
 - 🔐 bcrypt 密码加密，Session 会话管理
 - 📱 响应式设计，支持移动端访问
 
@@ -41,7 +42,7 @@
 
 ### 前置要求
 
-1. **Go 1.21 或更高版本**
+1. **Go 1.21 或更高版本**（会按 `go.mod` 自动下载 1.26 工具链）
    ```bash
    go version
    ```
@@ -75,12 +76,12 @@
 3. **创建配置文件**
    ```bash
    cp config.yaml.example config.yaml
-   # 修改 session.secret、openai.api_key 等
+   # 修改 session.secret、ai.api_key 等
    ```
 
 4. **创建必要的目录**
    ```bash
-   mkdir -p data/videos/{originals,hls,failed} data/import data/subtitles
+   mkdir -p data/videos/{originals,hls,failed} data/import
    ```
 
 5. **初始化管理员账号**
@@ -142,12 +143,6 @@
        # 大文件上传支持
        client_max_body_size 5G;
 
-       # HLS 静态资源
-       location /hls/ {
-           alias /opt/videoshare/data/videos/hls/;
-           add_header Cache-Control "public, max-age=3600";
-       }
-
        # 代理到 Go 服务
        location / {
            proxy_pass http://127.0.0.1:8080;
@@ -189,7 +184,7 @@ storage:
   originals_dir: "./data/videos/originals"  # 原始视频
   hls_dir: "./data/videos/hls"          # HLS 转码后文件
   import_dir: "./data/import"           # 手工上传目录
-  subtitles_dir: "./data/subtitles"     # 字幕文件目录
+  subtitles_dir: "./data/videos/subtitles"     # 字幕文件目录
 
 upload:
   max_size: 5368709120    # 最大上传大小 (5GB)
@@ -212,20 +207,19 @@ session:
   secret: "change-this-secret-key-in-production"  # Session 密钥（生产环境务必修改！）
   max_age: 86400          # Session 过期时间（秒）
 
-openai:
-  api_key: "sk-..."       # OpenAI API Key（用于字幕生成）
-  api_base: "https://api.openai.com/v1"  # API 地址
-  whisper_model: "whisper-1"  # Whisper 模型
-  translation_model: "gpt-4o-mini"  # 翻译模型
+ai:                       # 字幕生成，任意 OpenAI 兼容 API
+  api_key: "..."          # DeepInfra API Key
+  api_base: "https://api.deepinfra.com/v1/openai"
+  whisper_model: "openai/whisper-large-v3"   # 需支持逐词时间戳
+  translation_model: "Qwen/Qwen4-35B-A3B"
 
 subtitle:
   chinese_color: "#FFD700"    # 中文字幕颜色
   chinese_font: "Arial"       # 中文字幕字体
   original_color: "#FFFFFF"   # 原文字幕颜色
   original_font: "Arial"      # 原文字幕字体
-  font_size: "18px"           # 字幕字号
+  font_size: "20px"           # 字号上限，手机上自动缩小
   background: "rgba(0,0,0,0.7)"  # 字幕背景
-  position: "bottom"          # 字幕位置
 ```
 
 **⚠️ 重要**: 生产环境部署前请务必修改 `session.secret` 为随机字符串！
@@ -270,23 +264,16 @@ subtitle:
 
 ### AI 字幕生成
 
-使用 OpenAI Whisper API 自动生成高质量字幕：
+在后台点击"生成字幕"，状态和失败原因显示在视频列表里。流程：
 
-**音频预处理**：
-- 自动提取音频
-- 转换为 16kHz 单声道 48Kbps（减小文件，降低成本）
-- >20MB 自动切分处理
-
-**识别和翻译**：
-- Whisper API 返回 JSON 格式（`verbose_json`）
-- 包含精确时间戳（start/end）
-- 中文内容：单语字幕
-- 非中文：自动翻译为中英双语
-- 使用严格 JSON 格式确保 ID 对齐
+1. **识别**：提取音频，在最安静处切成不超过 28 秒的小段分别识别。Whisper 按 30 秒窗口工作，整段提交时会在窗口边界漏句。没有原文件的视频从 HLS 提取音频。
+2. **断行**：按逐词时间戳先成句，过长的再在标点、停顿处均衡拆开。中文缺标点时由模型补上，改动了文字的结果会被丢弃。
+3. **翻译**（非中文）：每 30 行一批。模型须回显每行原文开头，对不上的行单独重译，因此不会错位。
+4. **输出**：双语 WebVTT，播放页可切换双语 / 仅中文。
 
 **输出文件**：
 - `<slug>.vtt`: 最终字幕文件
-- `<slug>_whisper.json`: Whisper 原始 JSON（便于调试）
+- `<slug>_whisper.json`: 识别结果缓存，删除后会重新识别
 
 ## 📖 使用指南
 
@@ -312,15 +299,9 @@ subtitle:
    - 实时显示导入进度和状态
    - 失败的文件自动移动到 `data/videos/failed/`
 
-5. **生成字幕**（需配置 OpenAI API Key）
+5. **生成字幕**（需配置 `ai.api_key`）
    - 在视频列表中点击"生成字幕"
-   - 系统自动：
-     - 提取音频（16kHz 单声道 48Kbps）
-     - 大文件自动切分（>20MB）
-     - 调用 Whisper API 识别
-     - 非中文自动翻译为中英双语
-     - 时间轴精准对齐
-   - 原始 Whisper JSON 保存在 `data/subtitles/<slug>_whisper.json`
+   - 已有字幕时可"重新生成"，会覆盖现有字幕
 
 ### 访客操作
 
@@ -363,12 +344,13 @@ videoshare/
 │   ├── videos/
 │   │   ├── originals/   # 原始视频文件
 │   │   ├── hls/         # HLS 转码文件
+│   │   ├── subtitles/   # 字幕文件（.vtt 和 _whisper.json）
 │   │   └── failed/      # 导入失败的文件
 │   ├── import/          # 导入目录（放置待导入视频）
-│   ├── subtitles/       # 字幕文件（.vtt 和 _whisper.json）
 │   └── videoshare.db    # 数据库
 ├── config.yaml          # 配置文件
-├── DESIGN.md            # 设计文档
+├── deploy/              # 数据库每日备份（systemd timer）
+├── docs/archive/        # 早期设计文档，已过时，仅供参考
 └── README.md            # 本文件
 ```
 
@@ -387,7 +369,8 @@ videoshare/
    - 只开放 80/443 端口，不要直接暴露 8080
 
 5. **定期备份**
-   - 备份 `data/` 目录和 `config.yaml`
+   - 数据库：`deploy/backup-db.sh` + `videoshare-backup.timer`，每天 04:30 备份到 `~/backups/videoshare`，保留 14 份
+   - 视频文件不在备份范围内
 
 ## 🐛 故障排查
 
@@ -426,7 +409,7 @@ videoshare/
 
 ## 📝 API 文档
 
-详细的 API 接口说明请参考 [DESIGN.md](DESIGN.md) 文档。
+详细的 API 接口说明请参考 [docs/archive/DESIGN.md](docs/archive/DESIGN.md)（早期版本），以 `cmd/server/main.go` 中的路由为准。
 
 ## 🚀 已实现功能
 
@@ -438,8 +421,6 @@ videoshare/
 
 ## 🔮 后续扩展
 
-- [ ] 视频缩略图自动生成
-- [ ] 视频下载功能
 - [ ] 播放统计分析
 - [ ] 视频分类和标签
 - [ ] 全文搜索功能

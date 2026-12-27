@@ -1,7 +1,9 @@
 # Binaries
 videoshare
 /server
-videocli
+/videocli
+videoshare.new
+videoshare.prev
 *.exe
 *.dll
 *.so
@@ -50,3 +52,6 @@ Thumbs.db
 tmp/
 temp/
 *.bak
+
+# Local secrets
+.secret

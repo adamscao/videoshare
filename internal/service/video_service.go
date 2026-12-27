@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -41,6 +42,8 @@ func (s *VideoService) CreateVideo(originalPath, filename, title, description, u
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert to HLS: %w", err)
 	}
+
+	s.createPoster(slug, info.Duration)
 
 	video := &models.Video{
 		Slug:                slug,
@@ -139,11 +142,42 @@ func (s *VideoService) processVideoAsync(videoID uint, originalPath, slug string
 		return
 	}
 
+	s.createPoster(slug, info.Duration)
+
 	database.DB.Model(&models.Video{}).Where("id = ?", videoID).Updates(map[string]interface{}{
 		"status":   "ready",
 		"hls_path": hlsPlaylist,
 		"duration": int(info.Duration),
 	})
+}
+
+// HasPoster reports whether a poster image exists for the video.
+func (s *VideoService) HasPoster(slug string) bool {
+	_, err := os.Stat(filepath.Join(s.config.Storage.HLSDir, slug, PosterFilename))
+	return err == nil
+}
+
+// createPoster is best effort: a video without a poster still plays.
+func (s *VideoService) createPoster(slug string, duration float64) {
+	if err := s.hlsService.CreatePoster(filepath.Join(s.config.Storage.HLSDir, slug), duration); err != nil {
+		log.Printf("poster: %s: %v", slug, err)
+	}
+}
+
+// BackfillPosters creates posters for videos that predate them, one at a time.
+func (s *VideoService) BackfillPosters() {
+	var videos []models.Video
+	database.DB.Where("status = ? OR status = ''", "ready").Find(&videos)
+	created := 0
+	for _, video := range videos {
+		if !s.HasPoster(video.Slug) {
+			s.createPoster(video.Slug, float64(video.Duration))
+			created++
+		}
+	}
+	if created > 0 {
+		log.Printf("poster: backfill finished, %d videos processed", created)
+	}
 }
 
 func (s *VideoService) generateUniqueSlug() (string, error) {
@@ -208,15 +242,25 @@ func (s *VideoService) DeleteVideo(id uint) error {
 		return err
 	}
 
-	// Delete HLS files
-	hlsDir := filepath.Dir(video.HLSPath)
-	if err := os.RemoveAll(hlsDir); err != nil {
+	// Built from the slug: hls_path is empty when transcoding failed or never finished.
+	if video.Slug == "" {
+		return fmt.Errorf("video %d has no slug", id)
+	}
+	if err := os.RemoveAll(filepath.Join(s.config.Storage.HLSDir, video.Slug)); err != nil {
 		return fmt.Errorf("failed to delete HLS files: %w", err)
 	}
 
-	// Delete original file
-	if err := os.Remove(video.OriginalPath); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("failed to delete original file: %w", err)
+	files := []string{
+		filepath.Join(s.config.Storage.SubtitlesDir, video.Slug+".vtt"),
+		filepath.Join(s.config.Storage.SubtitlesDir, video.Slug+"_whisper.json"),
+	}
+	if video.OriginalPath != "" {
+		files = append(files, video.OriginalPath)
+	}
+	for _, file := range files {
+		if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("failed to delete %s: %w", file, err)
+		}
 	}
 
 	// Delete database record

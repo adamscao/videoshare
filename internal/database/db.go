@@ -1,8 +1,10 @@
 package database
 
 import (
+	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/adamscao/videoshare/internal/models"
 	"gorm.io/driver/sqlite"
@@ -22,7 +24,11 @@ func InitDB(dbPath string) error {
 
 	var err error
 	DB, err = gorm.Open(sqlite.Open(dbPath), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Info),
+		Logger: logger.New(log.New(os.Stderr, "", log.LstdFlags), logger.Config{
+			SlowThreshold:             time.Second,
+			LogLevel:                  logger.Warn,
+			IgnoreRecordNotFoundError: true,
+		}),
 	})
 	if err != nil {
 		return err

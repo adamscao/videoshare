@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -189,7 +190,7 @@ func (h *AdminHandler) UpdateSettings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
-// GenerateSubtitle generates subtitle for a video using Whisper API
+// GenerateSubtitle starts subtitle generation; poll GetVideo for subtitle_status
 func (h *AdminHandler) GenerateSubtitle(c *gin.Context) {
 	idStr := c.Param("id")
 	id, err := strconv.ParseUint(idStr, 10, 32)
@@ -204,14 +205,16 @@ func (h *AdminHandler) GenerateSubtitle(c *gin.Context) {
 		return
 	}
 
-	// Generate subtitle in background (this might take a while)
-	go func() {
-		h.subtitleService.GenerateSubtitle(uint(id), video.OriginalPath)
-	}()
+	if err := h.subtitleService.Start(video.ID); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, service.ErrSubtitleBusy) {
+			status = http.StatusConflict
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Subtitle generation started. This may take a few minutes.",
-	})
+	c.JSON(http.StatusOK, gin.H{"message": "字幕开始生成"})
 }
 
 // UploadSubtitle handles subtitle file upload
@@ -235,32 +238,17 @@ func (h *AdminHandler) UploadSubtitle(c *gin.Context) {
 		return
 	}
 
-	// Read file content
-	openedFile, err := file.Open()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to open file"})
-		return
-	}
-	defer openedFile.Close()
-
-	content := make([]byte, file.Size)
-	_, err = openedFile.Read(content)
+	content, err := readFormFile(file)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read file"})
 		return
 	}
-
-	// Save subtitle
-	subtitlePath, err := h.subtitleService.SaveUploadedSubtitle(video.Slug, content)
-	if err != nil {
+	if err := h.subtitleService.SaveUploaded(&video, content); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save subtitle"})
 		return
 	}
 
-	// Update video record
-	database.DB.Model(&video).Update("subtitle_path", subtitlePath)
-
-	c.JSON(http.StatusOK, gin.H{"success": true, "subtitle_path": subtitlePath})
+	c.JSON(http.StatusOK, gin.H{"success": true, "subtitle_path": video.SubtitlePath})
 }
 
 // GetImportProgress returns the current import progress

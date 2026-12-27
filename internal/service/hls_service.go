@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,14 +31,14 @@ type FFProbeOutput struct {
 }
 
 type FFProbeStream struct {
-	CodecType          string `json:"codec_type"`
-	CodecName          string `json:"codec_name"`
-	Profile            string `json:"profile"`
-	PixFmt             string `json:"pix_fmt"`
-	BitsPerRawSample   string `json:"bits_per_raw_sample"`
-	ColorSpace         string `json:"color_space"`
-	ColorTransfer      string `json:"color_transfer"`
-	RFrameRate         string `json:"r_frame_rate"`
+	CodecType        string `json:"codec_type"`
+	CodecName        string `json:"codec_name"`
+	Profile          string `json:"profile"`
+	PixFmt           string `json:"pix_fmt"`
+	BitsPerRawSample string `json:"bits_per_raw_sample"`
+	ColorSpace       string `json:"color_space"`
+	ColorTransfer    string `json:"color_transfer"`
+	RFrameRate       string `json:"r_frame_rate"`
 }
 
 type VideoCodecInfo struct {
@@ -124,6 +125,29 @@ func (s *HLSService) ConvertToHLS(inputPath, outputDir string) (string, error) {
 	}
 
 	return outputPlaylist, nil
+}
+
+// PosterFilename is the poster image stored next to the HLS playlist.
+const PosterFilename = "poster.jpg"
+
+// CreatePoster grabs a representative frame from the HLS output, which unlike
+// the original is always in a browser-friendly format.
+func (s *HLSService) CreatePoster(hlsDir string, duration float64) error {
+	poster := filepath.Join(hlsDir, PosterFilename)
+	temp := filepath.Join(hlsDir, "poster.tmp.jpg")
+	defer os.Remove(temp)
+
+	seek := math.Min(duration*0.1, 30)
+	output, err := exec.Command(s.config.FFmpeg.Path, "-v", "error", "-y",
+		"-ss", strconv.FormatFloat(seek, 'f', 2, 64),
+		"-i", filepath.Join(hlsDir, "playlist.m3u8"),
+		"-vf", "thumbnail=50,scale='min(1280,iw)':-2",
+		"-frames:v", "1", "-q:v", "4", temp,
+	).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ffmpeg error: %w: %s", err, tail(string(output), 300))
+	}
+	return os.Rename(temp, poster)
 }
 
 // getDetailedCodecInfo extracts detailed codec information using ffprobe.

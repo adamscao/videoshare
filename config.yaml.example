@@ -36,11 +36,12 @@ session:
   secret: "change-this-secret-key-in-production"
   max_age: 86400
 
-openai:
-  api_key: ""  # Your OpenAI API key for Whisper transcription
-  api_base: "https://api.openai.com/v1"  # Optional: custom API endpoint
-  whisper_model: "whisper-1"  # OpenAI Whisper API model
-  translation_model: "gpt-5-mini"  # Model for translation (needed for non-Chinese videos)
+# Subtitle generation, any OpenAI-compatible API
+ai:
+  api_key: ""  # DeepInfra API key
+  api_base: "https://api.deepinfra.com/v1/openai"
+  whisper_model: "openai/whisper-large-v3"  # must support word timestamps
+  translation_model: "Qwen/Qwen4-35B-A3B"  # used for non-Chinese videos
 
 subtitle:
   # Subtitle style configuration
@@ -48,6 +49,5 @@ subtitle:
   chinese_font: "KaiTi, 楷体, DejaVu Sans, sans-serif"
   original_color: "#FFFF00"  # Bright yellow for original non-Chinese subtitles
   original_font: "DejaVu Sans, sans-serif"
-  font_size: "20px"
+  font_size: "20px"  # upper limit; smaller on phones
   background: "rgba(0, 0, 0, 0.7)"
-  position: "bottom"
