@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title data-i18n="page_title">视频分享平台 - VideoShare</title>
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="Upload API: how to upload videos and set tags with curl">
     <link rel="stylesheet" href="{{ asset "/static/css/tags.css" }}">
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -239,6 +240,7 @@
             </div>
         </div>
         <div class="result" id="result"></div>
+        <p class="hint" style="margin-top: 20px; text-align: center;"><a href="/llms.txt" id="apiLink" style="color: inherit;">命令行 / AI 上传说明</a></p>
     </div>
 
     <script src="{{ asset "/static/js/tags.js" }}"></script>
@@ -268,6 +270,7 @@
                 passwordPlaceholder: '输入密码...',
                 subtitleLabel: '字幕文件 (可选)',
                 subtitleHint: '支持 SRT, VTT 格式',
+                apiLink: '命令行 / AI 上传说明',
                 uploadBtn: '开始上传',
                 uploading: '上传中...',
                 fileSelected: '已选择',
@@ -293,6 +296,7 @@
                 passwordPlaceholder: 'Enter password...',
                 subtitleLabel: 'Subtitle File (Optional)',
                 subtitleHint: 'Supports SRT, VTT formats',
+                apiLink: 'Upload by command line / AI',
                 uploadBtn: 'Start Upload',
                 uploading: 'Uploading...',
                 fileSelected: 'Selected',
@@ -327,6 +331,7 @@
             document.getElementById('videoPassword').placeholder = t.passwordPlaceholder;
             document.getElementById('subtitleLabel').textContent = t.subtitleLabel;
             document.getElementById('subtitleHint').textContent = t.subtitleHint;
+            document.getElementById('apiLink').textContent = t.apiLink;
             document.getElementById('uploadBtn').textContent = t.uploadBtn;
 
             // Update active button

@@ -1,0 +1,48 @@
+# VideoShare
+
+> 视频分享站。上传一个视频，得到一个播放链接。没有公开的视频列表，只有知道链接的人才能观看。
+
+本文说明如何用命令行或程序上传视频、添加标签。网页上传：{{baseURL}}/upload
+
+## 上传视频
+
+POST {{baseURL}}/api/upload，格式为 multipart/form-data，不需要登录（管理员关闭访客上传时返回 403）。
+
+```bash
+curl -F "video=@movie.mp4" \
+     --form-string "title=标题" \
+     --form-string "description=描述" \
+     --form-string "tags=家庭,旅行" \
+     {{baseURL}}/api/upload
+```
+
+成功时返回：
+
+```json
+{"slug":"Ab3dEfGh12","url":"{{baseURL}}/v/Ab3dEfGh12"}
+```
+
+`url` 就是播放链接。
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| video | 是 | 视频文件。网站前面有代理，超过约 100 MB 的文件可能被拒绝（413） |
+| title | 否 | 标题，不填则用文件名 |
+| description | 否 | 描述 |
+| tags | 否 | 标签，见下 |
+| subtitle | 否 | 字幕文件，SRT 或 VTT |
+| password_protected | 否 | 填 `true` 则需要密码才能观看，同时必须提供 password |
+| password | 否 | 观看密码 |
+
+## 标签
+
+- 多个标签用逗号分隔，也可以重复传 `tags` 字段。
+- 最多 {{maxTags}} 个，每个最多 {{maxTagLength}} 个字；超出的会被忽略，不会报错。
+- 不需要加 `#`。标签里可以有空格。忽略大小写后相同的只保留一个。
+- 标签显示在播放页标题下方。
+- 上传之后，只有管理员能在后台修改标签，没有公开接口。所以请在上传时就填好。
+
+## 查询结果
+
+- GET {{baseURL}}/api/video/<slug>/status 返回转码状态：`pending`、`processing`、`ready` 或 `failed`。上传后在后台转码，`ready` 后即可播放。
+- GET {{baseURL}}/api/video/<slug>/info 返回视频信息，其中 `tags` 是实际保存的标签。有密码的视频返回 403。

@@ -141,6 +141,9 @@ func setupRouter(
 		c.Redirect(302, "/upload")
 	})
 
+	// Upload instructions for AI agents and scripts
+	r.GET("/llms.txt", handler.ServeLLMsTxt)
+
 	// Upload routes
 	r.GET("/upload", uploadHandler.ShowUploadPage)
 	r.POST("/api/upload", uploadHandler.UploadVideo)

@@ -325,6 +325,7 @@ subtitle:
    # → {"slug":"Ab3dEfGh","url":"https://vshare.smartcubes.uk/v/Ab3dEfGh"}
    ```
    - 可选字段：`password_protected=true` + `password=xxx`（密码保护）、`subtitle=@sub.vtt`（字幕）、`tags=家庭,旅行`（标签）
+   - 完整说明见网站的 `/llms.txt`（给 AI 和脚本看，内容在 `web/llms.txt`）
    - 返回后后台异步转码，可用 `GET /api/video/<slug>/status` 查询进度
 
 3. **观看视频**
